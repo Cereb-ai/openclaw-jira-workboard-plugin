@@ -72,7 +72,7 @@ jira-tool --help
 
 | tool | 用途 | 必填 | 常用选填 |
 |---|---|---|---|
-| `jira_search` | JQL 搜索 (默认 30 条) | `jql` | `maxResults`, `fields`, `include` (CP-4287 富字段 opt-in) |
+| `jira_search` | JQL 搜索 (默认 30 条) | `jql` | `maxResults`, `fields`, `include` (CP-4287 富字段 opt-in), `nextPageToken` (0.8.0 翻页, 配合 `isLast`) |
 | `jira_get` | 读单 ticket 详情 (默认走白名单, 含 attachment 最新 5 个) | `issueIdOrKey` | `fields` |
 | `jira_changelog` | 读 ticket 变更历史 (status / assignee 等流转; 自动续页不截断) | `issueIdOrKey` | `startAt`, `maxResults` (窗口裁剪) |
 | `jira_list_comments` | 拉 ticket 全部评论 (ADF → 纯文本 + mentions) | `issueIdOrKey` | `startAt`, `maxResults` (≤100, 超限自动 clamp), `orderBy`, `since` (ISO date, 客户端 filter), `authorAccountId` (客户端 filter) |
@@ -95,7 +95,7 @@ jira-tool --help
 
 ### 分页与 changelog 要点 (0.8.0)
 
-- **`jira_search` 分页**：响应里出现 `nextPageToken` / `isLast` 说明还有下一页——把 `nextPageToken` 原样回传继续拉，`isLast: true` 即结束。单页查询（不传 token、服务端也不返回 token）输出与 0.7.0 完全一致；该端点不支持 `startAt` 偏移，只能用 token 收敛。
+- **`jira_search` 分页 / total (0.8.1)**：每次成功响应**都带** `isLast` (boolean)——`false` 说明还有下一页，把 `nextPageToken` 原样回传继续拉；`true` 即最后一页（此时无 `nextPageToken`）。`total` 是**可选键**：服务端给了才输出（通常是单页 / 非游标查询）；游标分页常见缺失，此时信封里**没有 `total` 键**——不要当作 0，也不要用 `count` 冒充命中总数，直接靠 `isLast` 翻页。该端点不支持 `startAt` 偏移，只能用 token 收敛。
 - **`jira_changelog`**：默认返回**全量**历史（内嵌 changelog + 自动用 `issue/{key}/changelog` 续页），`total` 是服务端总数；传 `startAt` / `maxResults` 只对返回窗口裁剪（这时 `count < total` 表示还有剩余）。`items[]` 里 `field=status` 的 `fromString` / `toString` 就是状态流转，可用于票时长 / cycle time。
 
 ---
@@ -466,7 +466,8 @@ jira_get_comment { issueIdOrKey: "<issue-key>", commentId: "10001" }
 | `ok` | `true` | 成功标记 |
 | `method` | `"search"` | 方法名 |
 | `request.jql` | `string` | 唯一保留的请求回声 |
-| `total` | `number` | JQL 命中总数 (Atlassian 端) |
+| `total` | `number?` | JQL 命中总数 (Atlassian 端)；服务端不提供时**该键省略**（不得按 0 或页内条数处理） |
+| `isLast` | `boolean` | 每次成功都带：最后一页 `true`；存在 `nextPageToken` 时 `false` |
 | `count` | `number` | 本次返回条数 |
 | `issues[]` | `issue[]` | 见下 |
 

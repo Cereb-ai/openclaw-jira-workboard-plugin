@@ -1,6 +1,6 @@
 {
   "name": "@cereb/jira-openclaw-plugin",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "type": "module",
   "description": "OpenClaw native plugin for Jira Cloud REST API v3. 15 named tools via defineToolPlugin.",
   "license": "MIT",
@@ -36,6 +36,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
     "clean": "rm -rf dist",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
@@ -60,7 +61,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.9.2",
-    "openclaw": "latest",
+    "openclaw": "2026.6.1",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   },
