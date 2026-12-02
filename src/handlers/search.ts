@@ -14,11 +14,17 @@
  * Default maxResults: 30.
  *
  * CP-6288 (0.8.0) — pagination: optional `nextPageToken` (string) is
- * forwarded to GET search/jql. When the response is part of a token-based
- * page sequence (caller sent a token, server returned one, or the server
- * said isLast === false) the envelope appends `nextPageToken` and
- * `isLast`. A single-page query (no token in, no token out) keeps the
- * byte-identical 0.7.0 envelope (ok/method/request/total/count/issues).
+ * forwarded to GET search/jql. When the server returns a token the envelope
+ * appends `nextPageToken`.
+ *
+ * CP-6291 (0.8.1) — paging envelope, fixed:
+ *   - `isLast` is ALWAYS present on a successful search (boolean): the server
+ *     value when it sends one, otherwise derived as "no nextPageToken".
+ *   - `total` is present ONLY when the server reports a numeric total. The new
+ *     /search/jql endpoint omits it for cursor pages; the previous fallback
+ *     (`data.total ?? issues.length`) advertised a 5-item page as "5 hits",
+ *     so consumers stopped paging early. Never substitute the page count.
+ *   - the text summary drops the "命中 N 票" claim when there is no total.
  *
  * `fields` 参数语义 (CP-2693 batch 1, v0.5 提案 RRmzJTZ7Q8 §1 search 条目):
  *   - fields 仅作为**服务端拉取收窄**使用 (降 wire token), 返回字段集固定为
@@ -44,7 +50,9 @@
  *     parser jira_get uses (CP-4287 AC4).
  *
  * Out: text-formatted slim envelope + `details` = <100-char one-line summary
- * (e.g. `"JQL 命中 12 票, 本次返回 3 票"`). 响应 content 仍含完整 issues[].
+ * (`"JQL 命中 12 票, 本次返回 3 票"` when the server reports a total,
+ * `"本次返回 3 票, 服务端未提供总数 (isLast=false)"` when it does not).
+ * 响应 content 仍含完整 issues[].
  */
 import { loadConfig } from "../auth.js";
 import { jiraGet, JiraHttpError } from "../http.js";
@@ -180,17 +188,24 @@ export async function search(args: Record<string, unknown>): Promise<ToolResult>
     };
 
     const issues = Array.isArray(data?.issues) ? data.issues : [];
-    const total = data?.total ?? issues.length;
-    // CP-6288: only a genuine page sequence gets the extra fields. Compute
-    // the server token once; an empty string means "no more pages".
+    // CP-6291: emit `total` only when the server actually reported a number.
+    // The cursor API omits it; substituting issues.length made a page look
+    // like the whole result set (consumers stopped after page 1).
+    const serverTotal =
+      typeof data?.total === "number" && Number.isFinite(data.total)
+        ? data.total
+        : undefined;
+    // CP-6288: an empty string means "no more pages".
     const serverNextToken =
       typeof data?.nextPageToken === "string" && data.nextPageToken.length > 0
         ? data.nextPageToken
         : undefined;
-    const paginated =
-      nextPageToken !== undefined ||
-      serverNextToken !== undefined ||
-      data?.isLast === false;
+    // CP-6291: `isLast` is always emitted — server value when present,
+    // otherwise "this page has no successor token".
+    const isLast =
+      typeof data?.isLast === "boolean"
+        ? data.isLast
+        : serverNextToken === undefined;
     return textResult(
       {
         ok: true,
@@ -198,22 +213,15 @@ export async function search(args: Record<string, unknown>): Promise<ToolResult>
         // CP-2384 AC2: echo only key-class JQL — agents don't need the
         // echoed fields list / maxResults back (they just sent them).
         request: { jql },
-        total,
+        ...(serverTotal !== undefined ? { total: serverTotal } : {}),
         count: issues.length,
         issues: formatIssues(issues, include),
-        ...(paginated
-          ? {
-              ...(serverNextToken !== undefined
-                ? { nextPageToken: serverNextToken }
-                : {}),
-              isLast:
-                typeof data?.isLast === "boolean"
-                  ? data.isLast
-                  : serverNextToken === undefined,
-            }
+        ...(serverNextToken !== undefined
+          ? { nextPageToken: serverNextToken }
           : {}),
+        isLast,
       },
-      searchDetailsSummary(total, issues.length),
+      searchDetailsSummary(serverTotal, issues.length, isLast),
     );
   } catch (err) {
     if (err instanceof JiraHttpError) {
@@ -261,10 +269,17 @@ function normalizeInclude(
   return { ok: true, value: out };
 }
 
-function searchDetailsSummary(total: number, returned: number): string {
+function searchDetailsSummary(
+  total: number | undefined,
+  returned: number,
+  isLast: boolean,
+): string {
+  // CP-6291: 服务端不提供 total 时 (cursor 分页常见) 不得声称"命中 N 票"——
+  // 那会把页内条数冒充命中总数, 让 agent 误判"已拉完".
+  if (total === undefined) {
+    return `本次返回 ${returned} 票, 服务端未提供总数 (isLast=${isLast})`;
+  }
   // total = JQL 命中总数 (server-side). returned = 本次返回条数 (无客户端 filter).
-  // 无客户端 filter 时 total === returned, 此处仍按"命中 X, 返回 Y"格式输出, 让
-  // agent 一眼判断是否需要收窄 JQL.
   return `JQL 命中 ${total} 票, 本次返回 ${returned} 票`;
 }
 

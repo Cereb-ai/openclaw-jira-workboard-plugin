@@ -1,7 +1,7 @@
 # @cereb/jira-openclaw-plugin
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.8.0-blue.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-0.8.1-blue.svg)](package.json)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-%3E%3D2026.5.17-purple.svg)](https://docs.openclaw.ai)
 
 OpenClaw native plugin for Jira Cloud REST API v3 — exposes 15 named tools (one per Jira REST method), each invocable directly from an OpenClaw agent or the bundled `jira-tool` CLI. Replaces the legacy single-dispatcher `atlassian.*` tool.
@@ -36,14 +36,21 @@ OpenClaw native plugin for Jira Cloud REST API v3 — exposes 15 named tools (on
 
 Per-tool argument schemas, ADF builder guide, and the 避坑清单 live in [`skills/jira/SKILL.md`](skills/jira/SKILL.md).
 
-### Pagination (`jira_search`, 0.8.0)
+### Pagination & totals (`jira_search`, 0.8.0+)
 
-`GET search/jql` does not return `total`; page through it with the cursor.
-When a response is part of a page sequence the envelope appends
-`nextPageToken` and `isLast` — pass the token back verbatim and stop when
-`isLast` is `true`. A single-page query (no token in, no token out) keeps
-the exact 0.7.0 envelope: `{ok, method, request, total, count, issues}`.
-Offset paging (`startAt`) is not supported by this endpoint.
+`GET search/jql` is cursor-paged and does not reliably return `total`.
+Every successful search carries `isLast` (boolean): `true` on the final page,
+`false` while `nextPageToken` is present — pass that token back verbatim to
+fetch the next page, and stop once `isLast` is `true`.
+
+`total` is **optional**: it is emitted only when the server reports a count.
+The cursor endpoint usually omits it, in which case the key is absent from the
+envelope — the page length is never substituted for it — and the `details`
+summary says `服务端未提供总数` instead of claiming `命中 N 票`. A missing
+`total` means "unknown", never `0`.
+
+Single-page envelope (0.8.1): `{ok, method, request, total?, count, issues,
+isLast}`. Offset paging (`startAt`) is not supported by this endpoint.
 
 `jira_changelog` returns the full history by default (embedded changelog
 plus transparent continuation pages); `count < total` only happens when

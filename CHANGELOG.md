@@ -5,6 +5,25 @@ All notable changes to `@cereb/jira-openclaw-plugin` are documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-12-02
+
+### Fixed
+- **`jira_search` `total` semantics (CP-6291)** — `GET search/jql` is cursor-paged and usually returns no `total`; the handler used to fall back to the page length (`data.total ?? issues.length`), so a `maxResults=5` page advertised `total: 5` and consumers stopped after page 1. `total` is now emitted **only** when the server returns a numeric value; otherwise the key is absent — never inferred from `count`. The `details` summary now says `本次返回 N 票, 服务端未提供总数 (isLast=true|false)` instead of claiming `命中 N 票`.
+- **`isLast` is always present (CP-6291)** — every successful search carries `isLast` (boolean): the server value when it sends one, otherwise derived from the absence of `nextPageToken`. Single-page queries no longer lose the flag.
+
+### Changed
+- ⚠️ **Incompatible for strict consumers**: the single-page envelope is now `{ok, method, request, total?, count, issues, isLast}` (was `{ok, method, request, total, count, issues}`). `total` may be **absent** — code that reads `total` unconditionally must switch to `isLast` for paging decisions (or treat a missing total as unknown).
+- devDependency `openclaw` pinned to `2026.6.1` (was `latest`) and `package-lock.json` refreshed: `npm ci` had drifted out of sync (missing `protobufjs` / `tar` / `@types/retry` entries) and failed on a clean clone.
+
+### Added
+- `prepare` script (`npm run build`) — `npm pack` (and `npm install <git>`) now build `dist` automatically, so the tarball contains `dist/index.js` + `dist/cli.js` without a manual build step. `dist/` stays untracked (`.gitignore`).
+
+### Tests
+- `src/handlers/search_paging.test.ts` — new: total missing → no `total` key and no 命中 wording; total present → server value (137) wins over page length; `isLast` always boolean. Updated the 0.8.0 envelope assertions for the new `isLast` field.
+
+### Docs
+- README / `skills/jira/SKILL.md` / `jira_search` tool description: `total` documented as optional (absent = server does not provide a count, never 0) plus the `isLast` paging recipe. `package.json` + `openclaw.plugin.json` → 0.8.1.
+
 ## [0.8.0] - 2026-12-02
 
 ### Added
