@@ -5,6 +5,24 @@ All notable changes to `@cereb/jira-openclaw-plugin` are documented in this file
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-02
+
+### Added
+- **`jira_changelog` (CP-6288)** — read a ticket's change history without falling back to raw REST. New named tool plus `jira-tool changelog` / `jira-tool jira_changelog` entry. Returns `{ok, method:"changelog", request{issueIdOrKey}, total, count, histories[]}`; each history is `{id, created, author{displayName, accountId}, items[{field, fieldtype, fieldId, fromString, toString}]}` with `self` / `avatarUrls` / `expandable` noise stripped.
+  - Fetches `issue/{key}?expand=changelog` first, then transparently continues with `issue/{key}/changelog?startAt&maxResults=100` pages (`values` → `histories`) until `total` is reached — no silent page-cap truncation.
+  - Optional `startAt` / `maxResults` window the returned histories; `total` stays the server-reported total.
+
+### Changed
+- **`jira_search` pagination (CP-6288)** — new optional `nextPageToken` (string) argument forwarded to `GET search/jql`. When the response is part of a token-based page sequence the envelope appends `nextPageToken` and `isLast` (server `isLast` passed through, otherwise derived from the presence of a token). A single-page query (no token in, no token out) keeps the byte-identical 0.7.0 envelope (`ok/method/request/total/count/issues`).
+
+### Tests
+- `src/handlers/changelog.test.ts` — shape mapping + noise stripping, continuation merge with de-duplication, missing `issueIdOrKey`, window (`startAt`/`maxResults`), numeric id, invalid paging args, HTTP error.
+- `src/handlers/search_paging.test.ts` — 0.7.0 envelope unchanged, token pass-through, `nextPageToken`/`isLast` echo, last-page `isLast:true`, derived `isLast`, empty token, non-string token rejection.
+- `src/index_6288.test.ts` + `src/index.test.ts` — 15 registered tools, `jira_changelog` schema, `nextPageToken` string-only schema.
+
+### Docs
+- README / `skills/jira/SKILL.md` / manifest description updated to 15 named tools, with pagination + changelog guidance. `package.json` + `openclaw.plugin.json` → 0.8.0.
+
 ## [0.7.0] - 2026-11-20
 
 ### Added

@@ -14,6 +14,7 @@ import { defineToolPlugin } from "openclaw/plugin-sdk/tool-plugin";
 import { setPluginConfig } from "./auth.js";
 import { search } from "./handlers/search.js";
 import { get } from "./handlers/get.js";
+import { changelog } from "./handlers/changelog.js";
 import { comment } from "./handlers/comment.js";
 import { listComments } from "./handlers/list_comments.js";
 import { getComment } from "./handlers/get_comment.js";
@@ -135,7 +136,7 @@ export default defineToolPlugin({
   id: "jira-openclaw-plugin",
   name: "Jira",
   description:
-    "Jira Cloud REST v3 native tools (14 methods, each is a named tool): jira_search / jira_get / jira_list_comments / jira_get_comment / jira_comment / jira_list_attachments / jira_get_attachment / jira_upload_attachment / jira_transition / jira_create_task / jira_create_subtask / jira_submit_verdict / jira_abandon_task / jira_request_help. Two invocation paths: native OpenClaw agents call these MCP tools directly; non-native agents (e.g. codex) use the jira-tool binary with the SAME method names (jira_* or short aliases) — see skills/jira/SKILL.md. Resolution is env-first (CP-2955): reads JIRA_ATST_TOKEN (or legacy ATST_TOKEN) / JIRA_CLOUD_ID (+ optional JIRA_PROXY) from env; openclaw.json config is a last-resort fallback.",
+    "Jira Cloud REST v3 native tools (15 methods, each is a named tool): jira_search / jira_get / jira_changelog / jira_list_comments / jira_get_comment / jira_comment / jira_list_attachments / jira_get_attachment / jira_upload_attachment / jira_transition / jira_create_task / jira_create_subtask / jira_submit_verdict / jira_abandon_task / jira_request_help. Two invocation paths: native OpenClaw agents call these MCP tools directly; non-native agents (e.g. codex) use the jira-tool binary with the SAME method names (jira_* or short aliases) — see skills/jira/SKILL.md. Resolution is env-first (CP-2955): reads JIRA_ATST_TOKEN (or legacy ATST_TOKEN) / JIRA_CLOUD_ID (+ optional JIRA_PROXY) from env; openclaw.json config is a last-resort fallback.",
   configSchema: Type.Object({
     atstToken: Type.Optional(
       Type.String({ description: "(optional, last-resort fallback) Override JIRA_ATST_TOKEN env var (preferred name; legacy ATST_TOKEN also accepted)" }),
@@ -152,7 +153,7 @@ export default defineToolPlugin({
       name: "jira_search",
       label: "Jira Search",
       description:
-        "JQL search. Default 30 results. Returns {ok, method, request{jql}, total, count, issues[]}. Each issue is whitelisted to 8 fields: key/id/summary/status/issuetype/labels/created/parent. total = JQL 命中总数, count = 本次返回条数. fields 参数仅用于服务端收窄拉取 (降 token), 返回字段集固定不变; 需要 description / customfield_* 等白名单外字段 → 用 jira_get 单票获取. Optional `include` (CP-4287) opts into rich fields: statusCategory / assignee / updated / commentCount / issuelinks; omitted or [] keeps the byte-identical 8-field output. details = <100 字符一句话摘要.",
+        "JQL search. Default 30 results. Returns {ok, method, request{jql}, total, count, issues[]}. Each issue is whitelisted to 8 fields: key/id/summary/status/issuetype/labels/created/parent. total = JQL 命中总数, count = 本次返回条数. Pagination (CP-6288, 0.8.0): when the server reports another page the envelope appends `nextPageToken` + `isLast`; pass `nextPageToken` back to continue, stop when `isLast` is true. A single-page query (no token in, no token out) keeps the 0.7.0 envelope unchanged. fields 参数仅用于服务端收窄拉取 (降 token), 返回字段集固定不变; 需要 description / customfield_* 等白名单外字段 → 用 jira_get 单票获取. Optional `include` (CP-4287) opts into rich fields: statusCategory / assignee / updated / commentCount / issuelinks; omitted or [] keeps the byte-identical 8-field output. details = <100 字符一句话摘要.",
       parameters: Type.Object({
         jql: Type.String({ description: "JQL query string" }),
         maxResults: Type.Optional(
@@ -165,6 +166,12 @@ export default defineToolPlugin({
           Type.Array(Type.String(), {
             description:
               "Opt-in rich fields (CP-4287). Allowed tokens: statusCategory | assignee | updated | commentCount | issuelinks. Each token is merged into the server-side fields list (e.g. commentCount fetches comment); unknown tokens are rejected with zero Jira calls. Omitted / [] → byte-identical to the default 8-field output.",
+          }),
+        ),
+        nextPageToken: Type.Optional(
+          Type.String({
+            description:
+              "Pagination cursor (CP-6288). Pass the `nextPageToken` echoed by a previous response to fetch the next page. Omit for the first page. Only valid as a string.",
           }),
         ),
       }),
@@ -190,6 +197,28 @@ export default defineToolPlugin({
       async execute(params, config) {
         applyConfig(config);
         return await get(params);
+      },
+    }),
+    tool({
+      name: "jira_changelog",
+      label: "Jira Changelog",
+      description:
+        "Read a ticket's change history (changelog) by key. Returns {ok, method:'changelog', request{issueIdOrKey}, total, count, histories[]}. Each history = {id, created, author{displayName, accountId}, items[{field, fieldtype, fieldId, fromString, toString}]} — status / assignee / sprint transitions are the items. Fetches the embedded changelog first and transparently continues with issue/{key}/changelog pages until total is reached, so the history is never silently truncated. Optional startAt / maxResults window the returned histories (client-side); total stays the server total, so count < total means more remain. Use this for time-in-status / cycle-time computations (do not use jira_get for changelog).",
+      parameters: Type.Object({
+        issueIdOrKey: IdParam({ description: "Issue key like 'CP-6285'" }),
+        startAt: Type.Optional(
+          IntParam({ description: "Offset into the history list, default 0" }),
+        ),
+        maxResults: Type.Optional(
+          IntParam({
+            description:
+              "Max histories to return (window over the full history). Omit to return all.",
+          }),
+        ),
+      }),
+      async execute(params, config) {
+        applyConfig(config);
+        return await changelog(params);
       },
     }),
     tool({

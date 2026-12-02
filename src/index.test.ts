@@ -38,8 +38,8 @@ function accepts(tool: string, params: unknown): boolean {
 }
 
 describe("CP-3751 — schema layer accepts string | number", () => {
-  it("AC-3751-S-1: all 14 tools are registered", () => {
-    expect(metadata.tools.length).toBe(14);
+  it("AC-3751-S-1 / AC-6288-S-8: all 15 tools are registered", () => {
+    expect(metadata.tools.length).toBe(15);
   });
 
   it("AC-3751-S-2: id-class params accept a number", () => {

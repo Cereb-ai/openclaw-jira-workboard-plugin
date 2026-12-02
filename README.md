@@ -1,14 +1,14 @@
 # @cereb/jira-openclaw-plugin
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.7.0-blue.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-0.8.0-blue.svg)](package.json)
 [![OpenClaw](https://img.shields.io/badge/OpenClaw-%3E%3D2026.5.17-purple.svg)](https://docs.openclaw.ai)
 
-OpenClaw native plugin for Jira Cloud REST API v3 — exposes 14 named tools (one per Jira REST method), each invocable directly from an OpenClaw agent or the bundled `jira-tool` CLI. Replaces the legacy single-dispatcher `atlassian.*` tool.
+OpenClaw native plugin for Jira Cloud REST API v3 — exposes 15 named tools (one per Jira REST method), each invocable directly from an OpenClaw agent or the bundled `jira-tool` CLI. Replaces the legacy single-dispatcher `atlassian.*` tool.
 
 ## Features
 
-- **14 named tools** for Jira Cloud REST v3 — search, get, comment (list / get / post), attachments (list / get / upload), transitions, create task / subtask, submit verdict, abandon, request help.
+- **15 named tools** for Jira Cloud REST v3 — search (paginated), get, changelog, comment (list / get / post), attachments (list / get / upload), transitions, create task / subtask, submit verdict, abandon, request help.
 - **Two invocation paths** — call as an OpenClaw named tool, or use the bundled `jira-tool` CLI from OpenCode, a terminal, or CI.
 - **Fail-fast on missing config** — clear error messages, never silent fallback.
 - **Orchestrator-friendly** — `jira_create_task` / `jira_create_subtask` auto-format ADF `description` and lock the `plan` label; `jira_submit_verdict` atomically posts the verdict and transitions the ticket.
@@ -18,8 +18,9 @@ OpenClaw native plugin for Jira Cloud REST API v3 — exposes 14 named tools (on
 
 | tool | purpose | required args |
 |---|---|---|
-| `jira_search` | JQL search (default 30) | `jql` |
+| `jira_search` | JQL search (default 30; `nextPageToken` pagination) | `jql` |
 | `jira_get` | read single ticket (whitelisted fields, default excludes comment/worklog) | `issueIdOrKey` |
+| `jira_changelog` | read change history (status / assignee transitions; auto-continues past the page cap) | `issueIdOrKey` |
 | `jira_list_comments` | list all comments (ADF → plain text + mentions) | `issueIdOrKey` |
 | `jira_get_comment` | read one comment (ADF → plain text + mentions) | `issueIdOrKey`, `commentId` |
 | `jira_comment` | post a comment (plain-text `body`, auto-wrapped to ADF) | `issueIdOrKey`, `body` |
@@ -34,6 +35,19 @@ OpenClaw native plugin for Jira Cloud REST API v3 — exposes 14 named tools (on
 | `jira_request_help` | escalate main task to a human | `issueIdOrKey`, `question` |
 
 Per-tool argument schemas, ADF builder guide, and the 避坑清单 live in [`skills/jira/SKILL.md`](skills/jira/SKILL.md).
+
+### Pagination (`jira_search`, 0.8.0)
+
+`GET search/jql` does not return `total`; page through it with the cursor.
+When a response is part of a page sequence the envelope appends
+`nextPageToken` and `isLast` — pass the token back verbatim and stop when
+`isLast` is `true`. A single-page query (no token in, no token out) keeps
+the exact 0.7.0 envelope: `{ok, method, request, total, count, issues}`.
+Offset paging (`startAt`) is not supported by this endpoint.
+
+`jira_changelog` returns the full history by default (embedded changelog
+plus transparent continuation pages); `count < total` only happens when
+you pass `startAt` / `maxResults` to window the result.
 
 ### Uploading artifacts from another sandbox
 
@@ -143,6 +157,7 @@ Only consulted when the env vars above are empty. Useful for local-dev overrides
 ```json
 jira_search { jql: "project = <project-key> AND status != Done" }
 jira_get { issueIdOrKey: "<issue-key>" }
+jira_changelog { issueIdOrKey: "<issue-key>" }
 ```
 
 **Standalone CLI** `jira-tool` (for OpenCode, terminal, CI):
@@ -150,6 +165,7 @@ jira_get { issueIdOrKey: "<issue-key>" }
 ```bash
 jira-tool search '{"jql":"project = <project-key> AND status != Done"}'
 jira-tool get '{"issueIdOrKey":"<issue-key>"}'
+jira-tool jira_changelog '{"issueIdOrKey":"<issue-key>"}'
 jira-tool submit_verdict '{"issueIdOrKey":"<issue-key>","verdict":"PASS","summary":"done"}'
 ```
 
