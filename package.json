@@ -1,8 +1,8 @@
 {
   "name": "@cereb/jira-openclaw-plugin",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
-  "description": "OpenClaw native plugin for Jira Cloud REST API v3. 14 named tools via defineToolPlugin.",
+  "description": "OpenClaw native plugin for Jira Cloud REST API v3. 15 named tools via defineToolPlugin.",
   "license": "MIT",
   "author": {
     "name": "Leo Wang",
@@ -46,7 +46,6 @@
     "atlassian",
     "openclaw"
   ],
-  "description": "OpenClaw native plugin for Jira Cloud REST API v3. 9 named tools via defineToolPlugin.",
   "peerDependencies": {
     "openclaw": ">=2026.5.17"
   },

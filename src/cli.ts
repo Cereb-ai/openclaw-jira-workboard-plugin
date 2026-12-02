@@ -2,7 +2,7 @@
 /**
  * jira-tool — CLI wrapper for the @cereb/jira-openclaw-plugin.
  *
- * Allows all 14 plugin methods to be invoked from any shell / terminal,
+ * Allows all 15 plugin methods to be invoked from any shell / terminal,
  * independently of OpenClaw / OpenCode / Wecom DM. Useful for:
  *
  *   - Debugging from a PC terminal without the full OpenClaw round-trip.
@@ -24,6 +24,7 @@
  *
  * Examples:
  *   jira-tool jira_search '{"jql":"project = WTO AND status != Done","maxResults":1}'
+ *   jira-tool jira_changelog '{"issueIdOrKey":"WTO-71"}'
  *   jira-tool jira_get '{"issueIdOrKey":"WTO-71"}'
  *   jira-tool jira_list_comments '{"issueIdOrKey":"WTO-71","maxResults":10}'
  *   jira-tool jira_get_comment '{"issueIdOrKey":"WTO-71","commentId":"10001"}'
@@ -56,6 +57,7 @@
  */
 import { search } from "./handlers/search.js";
 import { get } from "./handlers/get.js";
+import { changelog } from "./handlers/changelog.js";
 import { comment } from "./handlers/comment.js";
 import { listComments } from "./handlers/list_comments.js";
 import { getComment } from "./handlers/get_comment.js";
@@ -73,6 +75,7 @@ import type { ToolResult } from "./types.js";
 const HANDLERS: Record<string, (args: Record<string, unknown>) => Promise<ToolResult>> = {
   search: search,
   get: get,
+  changelog: changelog,
   list_comments: listComments,
   get_comment: getComment,
   comment: comment,
@@ -91,6 +94,7 @@ const HANDLERS: Record<string, (args: Record<string, unknown>) => Promise<ToolRe
 const MCP_ALIASES: Record<string, string> = {
   jira_search: "search",
   jira_get: "get",
+  jira_changelog: "changelog",
   jira_list_comments: "list_comments",
   jira_get_comment: "get_comment",
   jira_comment: "comment",

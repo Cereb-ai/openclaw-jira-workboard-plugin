@@ -13,6 +13,13 @@
  *   ["summary","status","issuetype","labels","created","parent"]
  * Default maxResults: 30.
  *
+ * CP-6288 (0.8.0) — pagination: optional `nextPageToken` (string) is
+ * forwarded to GET search/jql. When the response is part of a token-based
+ * page sequence (caller sent a token, server returned one, or the server
+ * said isLast === false) the envelope appends `nextPageToken` and
+ * `isLast`. A single-page query (no token in, no token out) keeps the
+ * byte-identical 0.7.0 envelope (ok/method/request/total/count/issues).
+ *
  * `fields` 参数语义 (CP-2693 batch 1, v0.5 提案 RRmzJTZ7Q8 §1 search 条目):
  *   - fields 仅作为**服务端拉取收窄**使用 (降 wire token), 返回字段集固定为
  *     `formatIssues` 输出的 8 字段 (key/id/summary/status/issuetype/labels/
@@ -129,6 +136,23 @@ export async function search(args: Record<string, unknown>): Promise<ToolResult>
     }
   }
 
+  // CP-6288 (0.8.0): optional nextPageToken. Non-string values are rejected
+  // BEFORE any Jira call (never coerced); an empty string counts as absent.
+  let nextPageToken: string | undefined;
+  if (args.nextPageToken !== undefined && args.nextPageToken !== null) {
+    if (typeof args.nextPageToken !== "string") {
+      return textResult(
+        {
+          error:
+            `nextPageToken must be a string. Got ${typeof args.nextPageToken}.`,
+        },
+        "jira_search 失败: nextPageToken 非法",
+      );
+    }
+    const token = args.nextPageToken.trim();
+    if (token.length > 0) nextPageToken = token;
+  }
+
   // CP-4287: union the server-side field list with whatever the include
   // tokens need. Order: caller/default fields first, then the missing
   // include-backed fields in whitelist order (stable, de-duplicated).
@@ -146,10 +170,27 @@ export async function search(args: Record<string, unknown>): Promise<ToolResult>
       jql,
       maxResults,
       fields: requestedFields.join(","),
-    })) as { issues?: unknown[]; total?: number; startAt?: number };
+      ...(nextPageToken !== undefined ? { nextPageToken } : {}),
+    })) as {
+      issues?: unknown[];
+      total?: number;
+      startAt?: number;
+      nextPageToken?: string;
+      isLast?: boolean;
+    };
 
     const issues = Array.isArray(data?.issues) ? data.issues : [];
     const total = data?.total ?? issues.length;
+    // CP-6288: only a genuine page sequence gets the extra fields. Compute
+    // the server token once; an empty string means "no more pages".
+    const serverNextToken =
+      typeof data?.nextPageToken === "string" && data.nextPageToken.length > 0
+        ? data.nextPageToken
+        : undefined;
+    const paginated =
+      nextPageToken !== undefined ||
+      serverNextToken !== undefined ||
+      data?.isLast === false;
     return textResult(
       {
         ok: true,
@@ -160,6 +201,17 @@ export async function search(args: Record<string, unknown>): Promise<ToolResult>
         total,
         count: issues.length,
         issues: formatIssues(issues, include),
+        ...(paginated
+          ? {
+              ...(serverNextToken !== undefined
+                ? { nextPageToken: serverNextToken }
+                : {}),
+              isLast:
+                typeof data?.isLast === "boolean"
+                  ? data.isLast
+                  : serverNextToken === undefined,
+            }
+          : {}),
       },
       searchDetailsSummary(total, issues.length),
     );

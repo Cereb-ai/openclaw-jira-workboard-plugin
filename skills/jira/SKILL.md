@@ -1,6 +1,6 @@
 ---
 name: jira
-description: OpenClaw jira 云原生插件. 14 个 named tools (jira_search / jira_get / jira_list_comments / jira_get_comment / jira_comment / jira_list_attachments / jira_get_attachment / **jira_upload_attachment** / jira_transition / jira_create_task / jira_create_subtask / jira_submit_verdict / jira_abandon_task / jira_request_help). 触发词: 查评论 / 看评论 / 读评论 / 评论列表 / 列出评论 / list comments / get comment / 附件 / attachment / 上传附件 / upload
+description: OpenClaw jira 云原生插件. 15 个 named tools (jira_search / jira_get / jira_changelog / jira_list_comments / jira_get_comment / jira_comment / jira_list_attachments / jira_get_attachment / **jira_upload_attachment** / jira_transition / jira_create_task / jira_create_subtask / jira_submit_verdict / jira_abandon_task / jira_request_help). 触发词: 查评论 / 看评论 / 读评论 / 评论列表 / 列出评论 / list comments / get comment / 附件 / attachment / 上传附件 / upload
 metadata:
   {
     "openclaw": { "emoji": "🎫" },
@@ -9,7 +9,7 @@ metadata:
 
 # Jira Plugin Skill
 
-> 插件暴露 14 个 named tools，每个 tool 对应一个 Jira Cloud REST v3 method。agent 直接调 named tool 即可，不需要 dispatcher 包装。comment / create_task / create_subtask / submit_verdict / abandon_task / request_help 内部完成多步 Jira API 调用，agent 不需要自行组合。**upload_attachment 是 0.5.1 新增**，替代之前用裸 curl + ATST_TOKEN 上传的 workaround。
+> 插件暴露 15 个 named tools，每个 tool 对应一个 Jira Cloud REST v3 method。agent 直接调 named tool 即可，不需要 dispatcher 包装。comment / create_task / create_subtask / submit_verdict / abandon_task / request_help 内部完成多步 Jira API 调用，agent 不需要自行组合。**upload_attachment 是 0.5.1 新增**，替代之前用裸 curl + ATST_TOKEN 上传的 workaround。
 
 ---
 
@@ -39,11 +39,12 @@ jira-tool jira_upload_attachment '{"issueIdOrKey":"<issue-key>","base64":"iVBORw
 # 短名同样可用（向后兼容）：
 jira-tool search '{"jql":"project = <project-key> AND status != Done"}'
 jira-tool get '{"issueIdOrKey":"<issue-key>"}'
+jira-tool jira_changelog '{"issueIdOrKey":"<issue-key>"}'
 # --help 打印方法列表
 jira-tool --help
 ```
 
-> ⚠️ **方法名必须用 MCP 名（`jira_*`）或短名**，两者都能直接调用。不要拼 `jira-tool jira` 之类的名字（无此方法）。CLI 只有 14 个方法，与 MCP 工具一一对应。
+> ⚠️ **方法名必须用 MCP 名（`jira_*`）或短名**，两者都能直接调用。不要拼 `jira-tool jira` 之类的名字（无此方法）。CLI 只有 15 个方法，与 MCP 工具一一对应。
 
 命令退出码: `0`=成功, `5`=业务错误, `2`=JSON 解析错, `1`=无参数.
 
@@ -65,14 +66,15 @@ jira-tool --help
 
 ---
 
-## 14 tool 速查
+## 15 tool 速查
 
-### 通用 (9)
+### 通用 (10)
 
 | tool | 用途 | 必填 | 常用选填 |
 |---|---|---|---|
 | `jira_search` | JQL 搜索 (默认 30 条) | `jql` | `maxResults`, `fields`, `include` (CP-4287 富字段 opt-in) |
 | `jira_get` | 读单 ticket 详情 (默认走白名单, 含 attachment 最新 5 个) | `issueIdOrKey` | `fields` |
+| `jira_changelog` | 读 ticket 变更历史 (status / assignee 等流转; 自动续页不截断) | `issueIdOrKey` | `startAt`, `maxResults` (窗口裁剪) |
 | `jira_list_comments` | 拉 ticket 全部评论 (ADF → 纯文本 + mentions) | `issueIdOrKey` | `startAt`, `maxResults` (≤100, 超限自动 clamp), `orderBy`, `since` (ISO date, 客户端 filter), `authorAccountId` (客户端 filter) |
 | `jira_get_comment` | 读单条评论 (ADF → 纯文本 + mentions) | `issueIdOrKey`, `commentId` (string 或 number) | — |
 | `jira_comment` | 给 ticket 加评论 (**纯文本 string**) | `issueIdOrKey`, `body` (string) | `mentionAccountIds` (string[] of accountIds) |
@@ -91,6 +93,11 @@ jira-tool --help
 | `jira_abandon_task` | 重新规划时废弃子任务 (评论 + 清 assignee + 转「已完成」) | `issueIdOrKey`, `reason` | — |
 | `jira_request_help` | 主任务卡住找人 (评论 + `wait-approval` label; orchestrator 仍为 owner, **不清 assignee**) | `issueIdOrKey`, `question` | `mention` + `mentionDisplayName` (任一传需成对) |
 
+### 分页与 changelog 要点 (0.8.0)
+
+- **`jira_search` 分页**：响应里出现 `nextPageToken` / `isLast` 说明还有下一页——把 `nextPageToken` 原样回传继续拉，`isLast: true` 即结束。单页查询（不传 token、服务端也不返回 token）输出与 0.7.0 完全一致；该端点不支持 `startAt` 偏移，只能用 token 收敛。
+- **`jira_changelog`**：默认返回**全量**历史（内嵌 changelog + 自动用 `issue/{key}/changelog` 续页），`total` 是服务端总数；传 `startAt` / `maxResults` 只对返回窗口裁剪（这时 `count < total` 表示还有剩余）。`items[]` 里 `field=status` 的 `fromString` / `toString` 就是状态流转，可用于票时长 / cycle time。
+
 ---
 
 ## 调用示例
@@ -98,6 +105,7 @@ jira-tool --help
 ### 场景 1: 查 main 任务状态
 ```
 jira_get { issueIdOrKey: "<issue-key>" }
+jira_changelog { issueIdOrKey: "<issue-key>" }
 ```
 
 ### 场景 2: agent 写评论 (**纯文本，plugin 自动转 ADF**)
