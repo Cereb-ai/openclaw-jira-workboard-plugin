@@ -14,13 +14,44 @@
         "description": "(optional, last-resort fallback) Override JIRA_ATST_TOKEN env var (preferred name; legacy ATST_TOKEN also accepted)"
       },
       "cloudId": {
-        "type": "string",
-        "description": "(optional, last-resort fallback) Override JIRA_CLOUD_ID env var"
+        "description": "(optional, last-resort fallback) Override JIRA_CLOUD_ID env var — accepts a plain string or an OpenClaw SecretRef object ({source, provider, id})",
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["env", "file", "exec", "store"]
+              },
+              "provider": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": ["source", "provider", "id"],
+            "additionalProperties": false
+          }
+        ]
       },
       "proxy": {
         "type": "string",
         "description": "(optional, last-resort fallback) Override JIRA_PROXY env var"
       }
+    }
+  },
+  "configContracts": {
+    "secretInputs": {
+      "paths": [
+        {
+          "path": "cloudId",
+          "expected": "string"
+        }
+      ]
     }
   },
   "activation": {
