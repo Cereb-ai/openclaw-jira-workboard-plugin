@@ -132,6 +132,31 @@ function applyConfig(config: unknown): void {
   setPluginConfig((config as Record<string, unknown> | null) ?? null);
 }
 
+/**
+ * CP-6662 — cloudId accepts either a plain string or an OpenClaw SecretRef
+ * object (source/provider/id) so the manifest's configContracts.secretInputs
+ * path can resolve it. Kept as a JSON-Schema type union via Type.Unsafe so
+ * the emitted schema matches openclaw.plugin.json exactly; other config
+ * fields and tool parameter schemas are unchanged.
+ */
+const CloudIdConfigSchema = Type.Unsafe<string | { source: string; provider: string; id: string }>({
+  anyOf: [
+    { type: "string" },
+    {
+      type: "object",
+      properties: {
+        source: { type: "string", enum: ["env", "file", "exec", "store"] },
+        provider: { type: "string" },
+        id: { type: "string" },
+      },
+      required: ["source", "provider", "id"],
+      additionalProperties: false,
+    },
+  ],
+  description:
+    "(optional, last-resort fallback) Override JIRA_CLOUD_ID env var — accepts a plain string or an OpenClaw SecretRef object ({source, provider, id})",
+});
+
 export default defineToolPlugin({
   id: "jira-openclaw-plugin",
   name: "Jira",
@@ -141,9 +166,7 @@ export default defineToolPlugin({
     atstToken: Type.Optional(
       Type.String({ description: "(optional, last-resort fallback) Override JIRA_ATST_TOKEN env var (preferred name; legacy ATST_TOKEN also accepted)" }),
     ),
-    cloudId: Type.Optional(
-      Type.String({ description: "(optional, last-resort fallback) Override JIRA_CLOUD_ID env var" }),
-    ),
+    cloudId: Type.Optional(CloudIdConfigSchema),
     proxy: Type.Optional(
       Type.String({ description: "(optional, last-resort fallback) Override JIRA_PROXY env var" }),
     ),
