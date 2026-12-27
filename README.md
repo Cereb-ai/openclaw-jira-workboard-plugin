@@ -81,7 +81,7 @@ rejected with a 400; a failed download returns 502 (not a misleading 404).
 `base64` is only viable for small payloads. 5 MB of bytes becomes **6,990,508**
 base64 characters (5,242,880 / 3 → 1,747,627 groups × 4), which is already
 above `getconf ARG_MAX` = **2,097,152** bytes — a `jira-tool` CLI invocation
-would fail with `E2BIG`, and pushing a ~7 MB string through MCP arguments is
+would fail with `E2BIG`, and pushing a ~7 MB string through native tool arguments is
 equally impractical. So for ≥ 5 MB:
 
 - use `url` (http/https, e.g. a GCS signed URL), or
@@ -122,7 +122,7 @@ The plugin reads config in this order (highest priority first, CP-2955 env-first
 2. Environment variables (`JIRA_ATST_TOKEN` preferred / `ATST_TOKEN` legacy, `JIRA_CLOUD_ID`, `JIRA_PROXY`)
 3. `plugins.entries.jira-openclaw-plugin.config` in `~/.openclaw/openclaw.json` — **last-resort fallback**; missing file is silently treated as empty
 
-Both the MCP (OpenClaw gateway) path and the CLI (`jira-tool`) path resolve via the same env-first ordering — one env block works for either path.
+Both the OpenClaw native tool (named tool) path and the CLI (`jira-tool`) path resolve via the same env-first ordering — one env block works for either path.
 
 ### Environment variables
 

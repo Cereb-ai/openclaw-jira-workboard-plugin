@@ -15,7 +15,7 @@ metadata:
 
 ## 调用形态（两种 agent，方法名 100% 对齐）
 
-**路径 A — OpenClaw 原生 agent（含 cereb-pilot 等）**：直接调 named MCP 工具，无需包装：
+**路径 A — OpenClaw 原生 agent（含 cereb-pilot 等）**：直接调 OpenClaw 原生工具（named tool），无需包装：
 
 ```json
 jira_search { jql: "project = <project-key> AND status != Done" }
@@ -26,7 +26,7 @@ jira_upload_attachment { issueIdOrKey: "<issue-key>", url: "https://storage.exam
 jira_upload_attachment { issueIdOrKey: "<issue-key>", base64: "iVBORw0...", filename: "x.png" }
 ```
 
-**路径 B — 非 OpenClaw 原生 agent（codex 等，无 MCP 工具暴露）**：用 `jira-tool` 二进制。**方法名与 MCP 100% 对齐**——`jira_*` 全名和短名（search/get/comment/...）都接受，参数与 MCP 工具完全一致：
+**路径 B — 非 OpenClaw 原生 agent（codex 等，无原生工具暴露）或沙箱会话**：用 `jira-tool` CLI（与原生工具同一 handler，env-first）——沙箱会话走 CLI。**与原生工具方法名 100% 对齐**——`jira_*` 全名和短名（search/get/comment/...）都接受，参数与原生工具完全一致：
 
 ```bash
 jira-tool jira_search '{"jql":"project = <project-key> AND status != Done"}'
@@ -44,7 +44,7 @@ jira-tool jira_changelog '{"issueIdOrKey":"<issue-key>"}'
 jira-tool --help
 ```
 
-> ⚠️ **方法名必须用 MCP 名（`jira_*`）或短名**，两者都能直接调用。不要拼 `jira-tool jira` 之类的名字（无此方法）。CLI 只有 15 个方法，与 MCP 工具一一对应。
+> ⚠️ **方法名必须用原生工具名（`jira_*`）或短名**，两者都能直接调用。不要拼 `jira-tool jira` 之类的名字（无此方法）。CLI 只有 15 个方法，与原生工具（named tool）一一对应。
 
 命令退出码: `0`=成功, `5`=业务错误, `2`=JSON 解析错, `1`=无参数.
 
@@ -1035,7 +1035,7 @@ def collect_mentions(adf: dict[str, Any]) -> dict[str, str]:
 # 场景: 给 <issue-key> 加一段 Phase 总结评论（body 是 plain string，\n 换行）
 body = "Phase 完成总结\n\n- P1 修 Save 持久化 已完成 (5/5 tests pass)\n- 已合入 main, 待 review"
 
-# → 调用 jira_comment (CLI 形式，方法名用 MCP 名或短名均可)
+# → 调用 jira_comment (CLI 形式，方法名用原生工具名或短名均可)
 import json, subprocess
 subprocess.run([
     "jira-tool", "jira_comment",
@@ -1217,4 +1217,4 @@ assert not problems, problems  # OK 才发
 - **cloudId**: 显式 cfg > `JIRA_CLOUD_ID` > openclaw.json `config.cloudId`
 - **proxy**: 显式 cfg > `JIRA_PROXY` > openclaw.json `config.proxy`
 
-env 永远赢（openclaw.json 仅作最后兜底；文件缺失不报错）。CLI（`jira-tool`）和 MCP（OpenClaw gateway）走同一套解析——env 块写一次，两条路径都生效。
+env 永远赢（openclaw.json 仅作最后兜底；文件缺失不报错）。CLI（`jira-tool`）和 OpenClaw 原生工具（named tool，OpenClaw gateway 进程内直调）走同一套解析——env 块写一次，两条路径都生效。
